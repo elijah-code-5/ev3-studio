@@ -8,6 +8,9 @@ app.commandLine.appendSwitch('no-sandbox');
 // Web Serial over Bluetooth classic (the EV3 uses the Serial Port Profile).
 app.commandLine.appendSwitch('enable-features', 'WebBluetooth,WebBluetoothNewPermissionsBackend');
 app.commandLine.appendSwitch('enable-experimental-web-platform-features');
+// Permit Chromium's software WebGL backend when Linux GPU drivers cannot create a context.
+// This keeps the simulator usable on hybrid-GPU laptops while still preferring hardware rendering.
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 
 let win = null;
 
