@@ -20,15 +20,13 @@
   };
   const DEFAULT_COLOR = 0xb0b0b0;
   function colorHex(code) {
-    if (code >= 0x2000000) return code & 0xFFFFFF;            // Studio / LDraw direct colours: 0x2RRGGBB
+    if (code >= 0x2000000) return code & 0xFFFFFF;
     return COLORS[code] != null ? COLORS[code] : DEFAULT_COLOR;
   }
 
-  /* Bounding boxes (LDU) for common parts, used when the LDraw part library is not available.
-     [width x, height y, depth z], origin at top-centre of the part body, body extends +y. */
   const DIMS = (() => {
     const d = {};
-    const brick = (n, w, l) => { d[n] = [l * 20, 24, w * 20]; };   // LDraw: long side along X
+    const brick = (n, w, l) => { d[n] = [l * 20, 24, w * 20]; };
     const plate = (n, w, l) => { d[n] = [l * 20, 8, w * 20]; };
     [['3005', 1, 1], ['3004', 1, 2], ['3622', 1, 3], ['3010', 1, 4], ['3009', 1, 6], ['3008', 1, 8], ['3003', 2, 2], ['3002', 2, 3],
       ['3001', 2, 4], ['2456', 2, 6], ['3007', 2, 8], ['3006', 2, 10], ['3700', 1, 2], ['3701', 1, 4], ['3702', 1, 8], ['3703', 1, 16]].forEach((a) => brick(...a));
@@ -45,34 +43,50 @@
     return DIMS[n] || DIMS[n.replace(/[a-z]$/, '')] || DIMS[partNumber(file)] || null;
   }
 
-  /* ---- text parsing ---- */
+  const normName = (s) => s.trim().replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
   function parseDocument(text) {
-    const files = {};                 // lowercase name -> array of parsed line objects
+    const files = {};
     let cur = null, first = null;
+    // Strip a UTF-8 BOM: some Studio exports include one before the first FILE/geometry record.
+    text = String(text).replace(/^\uFEFF/, '');
     for (const raw of text.split(/\r?\n/)) {
       const line = raw.trim();
       if (!line) continue;
       const tok = line.split(/\s+/);
       if (tok[0] === '0') {
-        if (tok[1] === 'FILE') { const name = tok.slice(2).join(' ').toLowerCase(); cur = files[name] = []; if (!first) first = name; }
+        if (tok[1] && tok[1].toUpperCase() === 'FILE') {
+          const name = normName(tok.slice(2).join(' '));
+          cur = files[name] = []; if (!first) first = name;
+        }
         continue;
       }
       if (!cur) { cur = files['(main)'] = []; first = first || '(main)'; }
       const t = tok[0];
       if (t === '1' && tok.length >= 15) {
         const n = tok.slice(2, 14).map(Number);
-        cur.push({ t: 1, color: Number(tok[1]), m: n, file: tok.slice(14).join(' ').toLowerCase() });
+        if (n.every(Number.isFinite)) cur.push({ t: 1, color: Number(tok[1]), m: n, file: normName(tok.slice(14).join(' ')) });
       } else if ((t === '3' && tok.length >= 11) || (t === '4' && tok.length >= 14)) {
         const cnt = t === '3' ? 3 : 4;
-        cur.push({ t: Number(t), color: Number(tok[1]), p: tok.slice(2, 2 + cnt * 3).map(Number) });
+        const p = tok.slice(2, 2 + cnt * 3).map(Number);
+        if (p.every(Number.isFinite)) cur.push({ t: Number(t), color: Number(tok[1]), p });
       }
     }
-    return { files, main: first };
+    const doc = { files, main: first };
+    // Some Studio MPDs begin with an empty placeholder FILE and put the assembled model
+    // in a later FILE section. Preserve the normal first-file rule unless it is empty.
+    if (first && !flatten(doc).length) {
+      let best = first, bestCount = 0;
+      for (const name of Object.keys(files)) {
+        const count = flatten({ files, main: name }).length;
+        if (count > bestCount) { best = name; bestCount = count; }
+      }
+      if (bestCount) doc.main = best;
+    }
+    return doc;
   }
 
-  /* 4x4 row-major helpers */
   const ident = () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  function lineMatrix(n) { // x y z a b c d e f g h i
+  function lineMatrix(n) {
     const [x, y, z, a, b, c, d, e, f, g, h, i] = n;
     return [a, b, c, x, d, e, f, y, g, h, i, z, 0, 0, 0, 1];
   }
@@ -83,25 +97,26 @@
   }
   const xf = (M, x, y, z) => [M[0] * x + M[1] * y + M[2] * z + M[3], M[4] * x + M[5] * y + M[6] * z + M[7], M[8] * x + M[9] * y + M[10] * z + M[11]];
 
-  /* Expand submodels. Returns a flat list of part instances. */
   function flatten(doc, { maxParts = 20000 } = {}) {
     const out = [];
     const walk = (name, M, color, depth, stack) => {
       const lines = doc.files[name];
       if (!lines || depth > 40 || stack.includes(name)) return;
       for (const l of lines) {
-        if (l.t !== 1) continue;
-        const W = mul(M, lineMatrix(l.m));
-        const col = l.color === 16 ? color : l.color;
-        if (doc.files[l.file]) walk(l.file, W, col, depth + 1, stack.concat(name));
-        else if (out.length < maxParts) out.push({ file: l.file, color: col, m: W });
+        if (l.t === 1) {
+          const W = mul(M, lineMatrix(l.m));
+          const col = l.color === 16 ? color : l.color;
+          if (doc.files[l.file]) walk(l.file, W, col, depth + 1, stack.concat(name));
+          else if (out.length < maxParts) out.push({ file: l.file, color: col, m: W });
+        } else if ((l.t === 3 || l.t === 4) && out.length < maxParts) {
+          out.push({ geometry: l, color: l.color === 16 ? color : l.color, m: M });
+        }
       }
     };
     walk(doc.main, ident(), 16, 0, []);
     return out;
   }
 
-  /* ---- geometry ---- */
   function boxTris(w, h, d) {
     const x = w / 2, z = d / 2, y0 = 0, y1 = h;
     const v = [[-x, y0, -z], [x, y0, -z], [x, y1, -z], [-x, y1, -z], [-x, y0, z], [x, y0, z], [x, y1, z], [-x, y1, z]];
@@ -109,7 +124,6 @@
     return f.flatMap((t) => t.flatMap((i) => v[i]));
   }
 
-  /* Loads real part geometry from an LDraw library through readPart(name) -> text|null. */
   function makePartLoader(readPart) {
     const cache = new Map();
     async function load(name) {
@@ -119,14 +133,12 @@
       const lines = [];
       for (const raw of text.split(/\r?\n/)) {
         const tok = raw.trim().split(/\s+/);
-        if (tok[0] === '1' && tok.length >= 15) lines.push({ t: 1, color: Number(tok[1]), m: tok.slice(2, 14).map(Number), file: tok.slice(14).join(' ').toLowerCase().replace(/\\/g, '/') });
+        if (tok[0] === '1' && tok.length >= 15) lines.push({ t: 1, color: Number(tok[1]), m: tok.slice(2, 14).map(Number), file: normName(tok.slice(14).join(' ')) });
         else if (tok[0] === '3' && tok.length >= 11) lines.push({ t: 3, color: Number(tok[1]), p: tok.slice(2, 11).map(Number) });
         else if (tok[0] === '4' && tok.length >= 14) lines.push({ t: 4, color: Number(tok[1]), p: tok.slice(2, 14).map(Number) });
       }
-      cache.set(name, lines);
-      return lines;
+      cache.set(name, lines); return lines;
     }
-    /* triangles of a part as { colorCode: number[] } in part-local LDU. Sub-files expanded recursively. */
     async function tris(name, depth = 0) {
       const key = 'T:' + name;
       if (cache.has(key)) return cache.get(key);
@@ -138,42 +150,43 @@
         if (l.t === 3) add(l.color, l.p);
         else if (l.t === 4) { const p = l.p; add(l.color, [...p.slice(0, 9), ...p.slice(0, 3), ...p.slice(6, 12)]); }
         else if (l.t === 1 && depth < 12) {
-          const sub = await tris(l.file, depth + 1);
-          if (!sub) continue;
+          const sub = await tris(l.file, depth + 1); if (!sub) continue;
           const M = lineMatrix(l.m);
           for (const [c, arr] of Object.entries(sub)) {
-            const col = Number(c) === 16 ? l.color : Number(c);
-            const pts = [];
+            const col = Number(c) === 16 ? l.color : Number(c), pts = [];
             for (let i = 0; i < arr.length; i += 3) pts.push(...xf(M, arr[i], arr[i + 1], arr[i + 2]));
             add(col, pts);
           }
         }
       }
-      cache.set(key, out);
-      return out;
+      cache.set(key, out); return out;
     }
     return { tris };
   }
 
-  /* Build the final model: one position array per colour (cm, Y up), bounding box and stats. */
   async function buildModel(text, { readPart = null } = {}) {
     const doc = parseDocument(text);
     if (!doc.main) throw new Error('This file does not contain an LDraw model');
     const instances = flatten(doc);
-    if (!instances.length) throw new Error('The model contains no parts');
+    if (!instances.length) throw new Error('The model contains no supported LDraw parts or geometry. Export as LDraw (.ldr/.mpd) from BrickLink Studio and try again.');
     const loader = readPart ? makePartLoader(readPart) : null;
-    const byColor = {};              // hex colour -> flat [x,y,z,...] in cm
-    const missing = new Map();
+    const byColor = {}, missing = new Map();
     let exact = 0, approx = 0, skipped = 0;
     const push = (hex, arr) => { const a = byColor[hex] || (byColor[hex] = []); for (let i = 0; i < arr.length; i++) a.push(arr[i]); };
     for (const inst of instances) {
+      if (inst.geometry) {
+        const p = inst.geometry.p;
+        const triPoints = inst.geometry.t === 3 ? p : [...p.slice(0, 9), ...p.slice(0, 3), ...p.slice(6, 12)];
+        const out = [];
+        for (let i = 0; i < triPoints.length; i += 3) { const q = xf(inst.m, triPoints[i], triPoints[i + 1], triPoints[i + 2]); out.push(q[0] * CM, -q[1] * CM, q[2] * CM); }
+        push(colorHex(inst.color), out); exact++; continue;
+      }
       let done = false;
       if (loader) {
         const t = await loader.tris(inst.file);
         if (t) {
           for (const [c, arr] of Object.entries(t)) {
-            const col = Number(c) === 16 ? inst.color : Number(c);
-            const out = [];
+            const col = Number(c) === 16 ? inst.color : Number(c), out = [];
             for (let i = 0; i < arr.length; i += 3) { const p = xf(inst.m, arr[i], arr[i + 1], arr[i + 2]); out.push(p[0] * CM, -p[1] * CM, p[2] * CM); }
             push(colorHex(col), out);
           }
@@ -181,21 +194,16 @@
         }
       }
       if (!done) {
-        const dm = fallbackDims(inst.file);
-        const dims = dm || [20, 24, 20];
+        const dm = fallbackDims(inst.file), dims = dm || [20, 24, 20];
         const t = boxTris(...dims), out = [];
         for (let i = 0; i < t.length; i += 3) { const p = xf(inst.m, t[i], t[i + 1], t[i + 2]); out.push(p[0] * CM, -p[1] * CM, p[2] * CM); }
         push(colorHex(inst.color), out);
         if (dm) approx++; else { skipped++; missing.set(inst.file, (missing.get(inst.file) || 0) + 1); }
       }
     }
-    // bounding box (cm)
     const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
     for (const arr of Object.values(byColor)) for (let i = 0; i < arr.length; i += 3) for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], arr[i + k]); max[k] = Math.max(max[k], arr[i + k]); }
-    return {
-      byColor, bbox: { min, max, size: max.map((v, k) => v - min[k]) },
-      stats: { parts: instances.length, exact, approx, unknown: skipped, unknownNames: [...missing.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12) },
-    };
+    return { byColor, bbox: { min, max, size: max.map((v, k) => v - min[k]) }, stats: { parts: instances.length, exact, approx, unknown: skipped, unknownNames: [...missing.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12) } };
   }
 
   return { parseDocument, flatten, buildModel, colorHex, fallbackDims, boxTris, makePartLoader, lineMatrix, mul, xf, CM, DIMS };
