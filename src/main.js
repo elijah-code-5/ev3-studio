@@ -1,6 +1,19 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+
+// This Linux desktop needs XWayland and a writable private temp directory for
+// Chromium shared memory. Set these before loading Electron so Chromium itself
+// inherits them during startup (setting them later is too late).
+if (process.platform === 'linux') {
+  process.env.ELECTRON_OZONE_PLATFORM_HINT = 'x11';
+  delete process.env.WAYLAND_DISPLAY;
+  const appTmpDir = path.join(os.homedir(), '.cache', 'ev3-studio-tmp');
+  fs.mkdirSync(appTmpDir, { recursive: true, mode: 0o700 });
+  process.env.TMPDIR = appTmpDir;
+}
+
+const { app, BrowserWindow, ipcMain, dialog, Menu, session } = require('electron');
 const { extractStudioModel } = require('./iozip.js');
 
 // Makes the AppImage start on every distro (some block the Chromium sandbox).
@@ -8,9 +21,6 @@ app.commandLine.appendSwitch('no-sandbox');
 // Web Serial over Bluetooth classic (the EV3 uses the Serial Port Profile).
 app.commandLine.appendSwitch('enable-features', 'WebBluetooth,WebBluetoothNewPermissionsBackend');
 app.commandLine.appendSwitch('enable-experimental-web-platform-features');
-// On Linux, avoid Chromium's /dev/shm POSIX shm_open failure in some containerized,
-// customized, or otherwise restricted desktop environments. Chromium uses /tmp instead.
-// Also avoid unstable Intel GBM/Wayland paths on hybrid-GPU systems.
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('disable-dev-shm-usage');
   app.commandLine.appendSwitch('ozone-platform', 'x11');
@@ -125,7 +135,7 @@ function addToLauncher() {
   try {
     const img = process.env.APPIMAGE;
     if (!img) return;
-    const home = require('os').homedir();
+    const home = os.homedir();
     const apps = path.join(home, '.local', 'share', 'applications');
     const icons = path.join(home, '.local', 'share', 'icons');
     fs.mkdirSync(apps, { recursive: true });
