@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>EV3 Studio</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <button class="ttab" id="tabLobby"><span class="lobby-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></svg></span>Lobby</button>
+    <button class="ttab" id="tabProject">Project</button>
+    <button class="ttab" id="tab3D"><span class="cube">&#9635;</span>3D Test</button>
+    <button class="ttab active" id="tabFile">Project1.ev3s <span class="x">×</span></button>
+    <span class="tq">?</span>
+    <span class="brand">EV3 Studio</span>
+  </header>
+
+  <div id="subbar">
+    <div id="tabs"></div>
+    <div id="tools">
+      <button id="btnOpen" class="tbtn" title="Open project (Ctrl+O)"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button>
+      <button id="btnSave" class="tbtn" title="Save project (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 3h12l4 4v14H5zM8 3v6h8V3M8 21v-7h8v7"/></svg></button>
+      <span class="sep"></span>
+      <button id="zoomOut" class="tbtn" title="Zoom out"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l6 6M7 10h6"/></svg></button>
+      <button id="zoomIn" class="tbtn" title="Zoom in"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l6 6M7 10h6M10 7v6"/></svg></button>
+      <button id="zoom1" class="tbtn txt" title="Reset zoom">1:1</button>
+    </div>
+  </div>
+
+  <div id="page" hidden></div>
+  <div id="simpage" hidden>
+    <div id="simview"></div>
+    <aside id="simpanel">
+      <section>
+        <h3>Robot model</h3>
+        <div class="btnrow"><button id="simImport" class="pbtn primary">Import model…</button><button id="simDefault" class="pbtn">Built-in robot</button></div>
+        <input type="file" id="simFile" accept=".ldr,.mpd,.dat,.io" hidden>
+        <div id="simModelInfo" class="note">Built-in robot. Import a BrickLink Studio file (.io) or an LDraw file (.ldr / .mpd).</div>
+        <div class="grid2">
+          <label>Front of the robot<select id="simYaw"><option value="0">Away from you (default)</option><option value="90">Right</option><option value="180">Towards you</option><option value="270">Left</option></select></label>
+          <label>Size scale<input id="simScale" type="number" step="0.1" min="0.1" value="1"></label>
+        </div>
+        <div class="btnrow"><button id="simLib" class="pbtn">LDraw library…</button><button id="simLibClear" class="pbtn" hidden>Remove</button></div>
+        <div id="simLibInfo" class="note">No part library chosen: known parts are drawn as exact-size blocks, other parts as small blocks.</div>
+      </section>
+      <section>
+        <h3>Robot setup</h3>
+        <div class="grid2">
+          <label>Wheel diameter (cm)<input id="cfgWheel" type="number" step="0.1" min="1" value="5.6"></label>
+          <label>Wheel spacing (cm)<input id="cfgTrack" type="number" step="0.5" min="2" value="12"></label>
+          <label>Body radius (cm)<input id="cfgRadius" type="number" step="0.5" min="2" value="8"></label>
+          <label>Sensors ahead (cm)<input id="cfgFront" type="number" step="0.5" min="0" value="6"></label>
+          <label>Left motor<select id="cfgLeft"><option>A</option><option selected>B</option><option>C</option><option>D</option></select></label>
+          <label>Right motor<select id="cfgRight"><option>A</option><option>B</option><option selected>C</option><option>D</option></select></label>
+        </div>
+      </section>
+      <section>
+        <h3>Arena</h3>
+        <div class="grid2">
+          <label>Floor<select id="simArena"></select></label>
+          <label>Speed<select id="simSpeed"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select></label>
+        </div>
+        <label class="chk"><input type="checkbox" id="simFollow"> Camera follows the robot</label>
+        <div class="btnrow"><button id="simZoom" class="pbtn">Zoom to robot</button><button id="simCam" class="pbtn">Whole arena</button></div>
+      </section>
+      <section>
+        <h3>Run</h3>
+        <label>Program<select id="simProgram"></select></label>
+        <div class="btnrow"><button id="simRun" class="pbtn go">&#9654; Run</button><button id="simStop" class="pbtn stopb">&#9632; Stop</button><button id="simReset" class="pbtn">Reset</button></div>
+        <div id="simNow" class="note">Drive by hand with W A S D or the arrow keys.</div>
+      </section>
+      <section>
+        <h3>Sensors</h3>
+        <div id="simReadout"></div>
+      </section>
+      <div id="simLog"></div>
+    </aside>
+  </div>
+
+  <main id="stage">
+    <section id="canvas-wrap"><div id="canvas"></div></section>
+    <div id="console"></div>
+  </main>
+
+  <footer id="bottom">
+    <section id="palette-area">
+      <nav id="palette-tabs"></nav>
+      <div id="palette"></div>
+    </section>
+    <section id="hardware">
+      <div class="hwside">
+        <button id="hwInfoBtn" class="hwb on" title="Brick information"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8"/></svg></button>
+        <button id="hwPortsBtn" class="hwb" title="Port view"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h2M11 10h2M15 10h2"/></svg></button>
+      </div>
+      <div id="hwbody"></div>
+    </section>
+    <aside id="evbtns">
+      <div class="evlabel">EV3</div>
+      <button id="runBtn" class="evb" title="Run program (F5)"><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg></button>
+      <button id="stopBtn" class="evb stop" title="Stop"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg></button>
+      <button id="delBtn" class="evb" title="Delete selected block (Del)"><svg viewBox="0 0 24 24"><path d="M6 7h12l-1 13H7zM9 4h6l1 2H8z"/></svg></button>
+    </aside>
+  </footer>
+</div>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="sim.js"></script>
+<script src="runner.js"></script>
+<script src="ev3proto.js"></script>
+<script src="transport.js"></script>
+<script src="ldraw.js"></script>
+<script src="view3d.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
