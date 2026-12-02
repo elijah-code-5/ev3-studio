@@ -8,9 +8,16 @@ app.commandLine.appendSwitch('no-sandbox');
 // Web Serial over Bluetooth classic (the EV3 uses the Serial Port Profile).
 app.commandLine.appendSwitch('enable-features', 'WebBluetooth,WebBluetoothNewPermissionsBackend');
 app.commandLine.appendSwitch('enable-experimental-web-platform-features');
-// Permit Chromium's software WebGL backend when Linux GPU drivers cannot create a context.
-// This keeps the simulator usable on hybrid-GPU laptops while still preferring hardware rendering.
-app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+// On Linux hybrid-GPU/Wayland systems, Chromium can repeatedly crash on the Intel
+// GBM path (e.g. i915 execbuf ENOMEM). Use XWayland and ANGLE's bundled SwiftShader
+// renderer instead. This is software rendering, but keeps the app and 3D simulator
+// usable without relying on the laptop's selected GPU or proprietary offload tools.
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('ozone-platform', 'x11');
+  app.commandLine.appendSwitch('use-gl', 'angle');
+  app.commandLine.appendSwitch('use-angle', 'swiftshader');
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+}
 
 let win = null;
 
