@@ -8,6 +8,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
+    "test": "node --test tests/ldraw.test.js",
     "dist": "electron-builder --linux AppImage"
   },
   "devDependencies": {

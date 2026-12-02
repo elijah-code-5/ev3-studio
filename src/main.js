@@ -8,11 +8,11 @@ app.commandLine.appendSwitch('no-sandbox');
 // Web Serial over Bluetooth classic (the EV3 uses the Serial Port Profile).
 app.commandLine.appendSwitch('enable-features', 'WebBluetooth,WebBluetoothNewPermissionsBackend');
 app.commandLine.appendSwitch('enable-experimental-web-platform-features');
-// On Linux hybrid-GPU/Wayland systems, Chromium can repeatedly crash on the Intel
-// GBM path (e.g. i915 execbuf ENOMEM). Use XWayland and ANGLE's bundled SwiftShader
-// renderer instead. This is software rendering, but keeps the app and 3D simulator
-// usable without relying on the laptop's selected GPU or proprietary offload tools.
+// On Linux, avoid Chromium's /dev/shm POSIX shm_open failure in some containerized,
+// customized, or otherwise restricted desktop environments. Chromium uses /tmp instead.
+// Also avoid unstable Intel GBM/Wayland paths on hybrid-GPU systems.
 if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('disable-dev-shm-usage');
   app.commandLine.appendSwitch('ozone-platform', 'x11');
   app.commandLine.appendSwitch('use-gl', 'angle');
   app.commandLine.appendSwitch('use-angle', 'swiftshader');
